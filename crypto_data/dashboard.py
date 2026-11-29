@@ -1,0 +1,160 @@
+"""Local, read-only-market dashboard for the existing data layer."""
+import argparse
+import json
+from threading import Lock
+
+import pandas as pd
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
+
+from .backtest import run as run_backtest
+from .layer import STEPS, validate
+from .research import ResearchStore, collect
+
+ASSETS = Path(__file__).with_name("web")
+STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
+          "/style.css": ("style.css", "text/css"),
+          "/research.js": ("research.js", "text/javascript"),
+          "/backtest.js": ("backtest.js", "text/javascript")}
+
+
+def handler(store):
+    backtest_lock = Lock()
+    locks = {asset: Lock() for asset in ('BTC', 'ETH')}
+    class Dashboard(BaseHTTPRequestHandler):
+        def reply(self, status, content, mime):
+            self.send_response(status)
+            self.send_header("Content-Type", mime + "; charset=utf-8")
+            self.send_header("Content-Length", str(len(content)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(content)
+
+        def send_json(self, status, obj):
+            self.reply(status, json.dumps(obj, default=str, allow_nan=False).encode(), "application/json")
+
+        def selection(self, params):
+            symbol, market, interval = (params.get(key, [default])[0] for key, default in
+                                        (("symbol", "BTCUSDT"), ("market", "spot"), ("interval", "1h")))
+            validate(symbol, market)
+            if interval not in STEPS:
+                raise ValueError("无效的 K 线周期")
+            return symbol, market, interval
+
+        def do_GET(self):
+            url = urlsplit(self.path)
+            if url.path in STATIC:
+                name, mime = STATIC[url.path]
+                self.reply(200, (ASSETS / name).read_bytes(), mime)
+                return
+            if url.path in ("/api/catalog", "/api/series"):
+                params = parse_qs(url.query)
+                asset = params.get("asset", ["BTC"])[0]
+                try:
+                    if url.path == "/api/catalog":
+                        result = store.catalog(asset)
+                    else:
+                        result = store.read_series(
+                            asset, params.get("feed", ["ticker"])[0],
+                            params.get("start", [None])[0], params.get("end", [None])[0],
+                            int(params.get("limit", ["240"])[0]),
+                        )
+                    self.send_json(200, result)
+                except ValueError as exc:
+                    self.send_json(400, {"error": str(exc)})
+                return
+            if url.path != "/api/market":
+                self.send_error(404)
+                return
+            try:
+                symbol, market, interval = self.selection(parse_qs(url.query))
+                bars = store.read(symbol, market, "bars", interval).tail(240)
+                frames = {"bars": bars, "quote": store.read(symbol, market, "quote").tail(1)}
+                if market == "perp":
+                    for kind in ("mark", "open_interest", "funding"):
+                        frames[kind] = store.read(symbol, market, kind).tail(1)
+                self.send_json(200, {key: json.loads(frame.to_json(orient="records", date_format="iso"))
+                                     for key, frame in frames.items()})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+
+        def do_POST(self):
+            url = urlsplit(self.path)
+            if url.path not in ("/api/refresh", "/api/research-refresh", "/api/backtest"):
+                self.send_error(404)
+                return
+            # A browser on a foreign origin cannot trigger local ingestion.
+            origin = self.headers.get("Origin")
+            if origin and origin != f"http://{self.headers.get('Host')}":
+                self.send_json(403, {"error": "请求必须来自本地页面"})
+                return
+            if url.path == "/api/backtest":
+                if not backtest_lock.acquire(blocking=False):
+                    self.send_json(409, {"error": "已有回测正在运行"})
+                    return
+                try:
+                    args = parse_qs(url.query)
+                    def param(name, default=None):
+                        return args.get(name, [default])[0]
+                    result = run_backtest(store, param("symbol", "ALL"), param("market", "spot"),
+                                          param("source", "cache"), param("end"),
+                                          param("fee_rate", .0005), param("slippage", .0002))
+                    self.send_json(200, result)
+                except ValueError as exc:
+                    self.send_json(400, {"error": str(exc)})
+                except HTTPError as exc:
+                    self.send_json(502, {"error": f"Binance 返回 HTTP {exc.code}，无法补齐回测行情。"})
+                except (URLError, TimeoutError):
+                    self.send_json(502, {"error": "连接 Binance 失败，无法补齐回测行情。"})
+                finally:
+                    backtest_lock.release()
+                return
+            if url.path == "/api/research-refresh":
+                asset = parse_qs(url.query).get("asset", ["BTC"])[0]
+                if asset not in locks:
+                    self.send_json(400, {"error": "仅支持 BTC 和 ETH"})
+                    return
+                lock = locks[asset]
+                if not lock.acquire(blocking=False):
+                    self.send_json(409, {"error": "该标的正在更新"})
+                    return
+                try:
+                    self.send_json(200, collect(store, asset))
+                finally:
+                    lock.release()
+                return
+            try:
+                symbol, market, interval = self.selection(parse_qs(url.query))
+                step = pd.Timedelta(milliseconds=STEPS[interval])
+                end = pd.Timestamp.now(tz="UTC").floor(step)
+                report = store.sync(symbol, market, end - 120 * step, end, interval)
+                store.snapshot(symbol, market)
+                if market == "perp":
+                    store.snapshot(symbol, market, "mark")
+                    store.snapshot(symbol, market, "open_interest")
+                    store.sync(symbol, market, end - pd.Timedelta(days=3), end, kind="funding")
+                self.send_json(200, report)
+            except HTTPError as exc:
+                self.send_json(502, {"error": f"Binance 返回 HTTP {exc.code}。页面会保留本地已有数据。"})
+            except (URLError, TimeoutError):
+                self.send_json(502, {"error": "连接 Binance 失败。请检查网络后重试。"})
+            except ValueError as exc:
+                self.send_json(400, {"error": str(exc)})
+
+    return Dashboard
+
+
+def main():
+    parser = argparse.ArgumentParser(description="BTC / ETH local market dashboard")
+    parser.add_argument("--dir", default="data")
+    parser.add_argument("--port", default=8765, type=int)
+    args = parser.parse_args()
+    with ThreadingHTTPServer(("127.0.0.1", args.port), handler(ResearchStore(args.dir))) as server:
+        print(f"http://127.0.0.1:{server.server_port}/", flush=True)
+        server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
