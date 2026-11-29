@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
 import pandas as pd
-from .layer import DataStore, millis
+from .layer import ASSETS, DataStore, millis
 
 SOURCES = {
     "Binance": "https://data-api.binance.vision/api/v3/",
@@ -177,8 +177,8 @@ def utc(value):
     return datetime.fromtimestamp(value/1000,timezone.utc).isoformat() if value is not None else None
 
 def check(asset):
-    if asset not in ("BTC","ETH"):
-        raise ValueError("仅支持 BTC 和 ETH")
+    if asset not in ASSETS:
+        raise ValueError("仅支持 BTC、ETH、XRP 和 LTC")
 
 def public_get(url, params, headers=None):
     request = Request(url+"?"+urlencode(params), headers=headers or {})
@@ -206,6 +206,12 @@ def num(value, minimum=None, maximum=None):
         raise ValueError("上游数值超出有效范围")
     return value
 
+def positive(value):
+    value = num(value, 0)
+    if value == 0:
+        raise ValueError("价格必须大于零")
+    return value
+
 def point(t, value, **extra):
     return int(t), "", {"value":value, **extra}
 
@@ -213,7 +219,9 @@ def point(t, value, **extra):
 def collect(store, asset):
     check(asset)
     t = now()
-    symbol, swap, perp = asset+"USDT", asset+"-USDT-SWAP", asset+"-PERPETUAL"
+    linear = asset in ("XRP", "LTC")
+    symbol, swap = asset+"USDT", asset+"-USDT-SWAP"
+    perp = f"{asset}_USDC-PERPETUAL" if linear else f"{asset}-PERPETUAL"
     hour = 3_600_000
     end = t // hour * hour
     params = {"start_timestamp":end-168*hour,"end_timestamp":end-1}
@@ -271,9 +279,10 @@ def collect(store, asset):
     def deribit_ticker():
         r = request("Deribit","ticker",instrument_name=perp)
         ts = r["timestamp"]
-        index = num(r["index_price"],1)
-        mark = num(r["mark_price"],1)
-        return {"deribit_oi":[point(ts,num(r["open_interest"],0),exchange="Deribit",currency="USD")],
+        index = positive(r["index_price"])
+        mark = positive(r["mark_price"])
+        oi = num(r["open_interest"],0) * mark if linear else num(r["open_interest"],0)
+        return {"deribit_oi":[point(ts,oi,exchange="Deribit",currency="USDC" if linear else "USD")],
                 "funding_live":[point(ts,num(r["current_funding"])*100, rate_8h_pct=num(r["funding_8h"])*100)],
                 "basis":[point(ts,(mark/index-1)*100,mark=mark,index=index)]}
 
@@ -283,7 +292,10 @@ def collect(store, asset):
                                          rate_1h_pct=num(x["interest_1h"])*100) for x in r]}
 
     def deribit_options():
-        rows = request("Deribit","get_book_summary_by_currency",currency=asset,kind="option")
+        rows = request("Deribit","get_book_summary_by_currency",
+                       currency="USDC" if linear else asset,kind="option")
+        if linear:
+            rows = [row for row in rows if row["instrument_name"].startswith(f"{asset}_USDC-")]
         if not rows:
             return {"options":[]}
         oi = sum(num(r["open_interest"],0) for r in rows)
@@ -301,7 +313,7 @@ def collect(store, asset):
             flag = x.get("liquidation")
             if flag not in ("M","T","MT") or x.get("direction") not in ("buy","sell"):
                 continue
-            usd = num(x["amount"],0)
+            usd = num(x["amount"],0) * (num(x["price"],0) if linear else 1)
             taker_is_long = x["direction"] == "sell"
             long = (("T" in flag and taker_is_long) or ("M" in flag and not taker_is_long))
             short = (("T" in flag and not taker_is_long) or ("M" in flag and taker_is_long))
@@ -412,7 +424,7 @@ def collect(store, asset):
     def gate_basis():
         def closes(kind):
             rows = request("Gate","candlesticks",contract=kind+"_"+gate_symbol,interval="1h",limit=169)
-            return {int(x["t"])*1000:num(x["c"],1) for x in rows if int(x["t"])*1000<end}
+            return {int(x["t"])*1000:positive(x["c"]) for x in rows if int(x["t"])*1000<end}
         mark,index = closes("mark"),closes("index")
         return {"gate_basis":[point(t+hour,(mark[t]/index[t]-1)*100,mark=mark[t],index=index[t])
                               for t in sorted(mark.keys() & index.keys())]}
@@ -464,7 +476,7 @@ def aggregate(store, asset, fresh):
     if len(oi)>=2 and denominator>0:
         shares = {FEEDS[k][2]:v/denominator*100 for k,v in oi.items()}
         store.write(asset,"oi_share",[point(stamp,max(shares.values()),shares=shares,
-                    method="样本永续名义持仓，USD/USDT 按近似等值，非全市场")],stamp)
+                    method="样本永续名义持仓，USD/USDT/USDC 按近似等值，非全市场")],stamp)
     else:
         store.report(asset,"oi_share","empty","至少需要两个交易所的当期名义持仓",stamp)
     rates = {}
@@ -483,15 +495,15 @@ def aggregate(store, asset, fresh):
     total = sum(oi[feed] for feed in rates)
     if len(rates)>=2 and total>0:
         store.write(asset,"weighted_funding",[point(stamp,sum(oi[k]*v for k,v in rates.items())/total,
-                    exchanges=[FEEDS[k][2] for k in rates], method="按结算期间线性折算为每小时，USD/USDT 近似等值")],stamp)
+                    exchanges=[FEEDS[k][2] for k in rates], method="按结算期间线性折算为每小时，USD/USDT/USDC 近似等值")],stamp)
     else:
         store.report(asset,"weighted_funding","empty","至少需要两个同时具备费率周期和名义持仓的交易所",stamp)
 
 
 if __name__ == "__main__":
     import argparse
-    parser = argparse.ArgumentParser(description="同步 BTC/ETH 的公开研究数据")
-    parser.add_argument("asset", choices=["BTC","ETH"])
+    parser = argparse.ArgumentParser(description="同步 BTC、ETH、XRP、LTC 的公开研究数据")
+    parser.add_argument("asset", choices=ASSETS)
     parser.add_argument("--dir", default="data")
     args = parser.parse_args()
     for item in collect(ResearchStore(args.dir),args.asset):

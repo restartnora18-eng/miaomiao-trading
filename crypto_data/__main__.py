@@ -6,7 +6,7 @@ import pandas as pd
 
 from .layer import DataStore, STEPS, SYMBOLS
 
-parser = argparse.ArgumentParser(description="Binance public BTC/ETH market data")
+parser = argparse.ArgumentParser(description="Binance public crypto market data")
 parser.add_argument("command", choices=["history","funding","live"])
 parser.add_argument("symbol", choices=SYMBOLS)
 parser.add_argument("--market", choices=["spot","perp"], default="spot")

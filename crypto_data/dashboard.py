@@ -9,11 +9,12 @@ from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
-from .backtest import run as run_backtest
-from .layer import STEPS, validate
+from .sma_backtest import run as run_sma001
+from .cb_backtest import run as run_cb001
+from .layer import ASSETS, STEPS, validate
 from .research import ResearchStore, collect
 
-ASSETS = Path(__file__).with_name("web")
+WEB_ASSETS = Path(__file__).with_name("web")
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"),
           "/research.js": ("research.js", "text/javascript"),
@@ -22,7 +23,7 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
 
 def handler(store):
     backtest_lock = Lock()
-    locks = {asset: Lock() for asset in ('BTC', 'ETH')}
+    locks = {asset: Lock() for asset in ASSETS}
     class Dashboard(BaseHTTPRequestHandler):
         def reply(self, status, content, mime):
             self.send_response(status)
@@ -47,7 +48,7 @@ def handler(store):
             url = urlsplit(self.path)
             if url.path in STATIC:
                 name, mime = STATIC[url.path]
-                self.reply(200, (ASSETS / name).read_bytes(), mime)
+                self.reply(200, (WEB_ASSETS / name).read_bytes(), mime)
                 return
             if url.path in ("/api/catalog", "/api/series"):
                 params = parse_qs(url.query)
@@ -82,7 +83,7 @@ def handler(store):
 
         def do_POST(self):
             url = urlsplit(self.path)
-            if url.path not in ("/api/refresh", "/api/research-refresh", "/api/backtest"):
+            if url.path not in ("/api/refresh", "/api/research-refresh", "/api/backtest", "/api/cb001"):
                 self.send_error(404)
                 return
             # A browser on a foreign origin cannot trigger local ingestion.
@@ -90,17 +91,14 @@ def handler(store):
             if origin and origin != f"http://{self.headers.get('Host')}":
                 self.send_json(403, {"error": "请求必须来自本地页面"})
                 return
-            if url.path == "/api/backtest":
+            if url.path in ("/api/backtest", "/api/cb001"):
                 if not backtest_lock.acquire(blocking=False):
                     self.send_json(409, {"error": "已有回测正在运行"})
                     return
                 try:
                     args = parse_qs(url.query)
-                    def param(name, default=None):
-                        return args.get(name, [default])[0]
-                    result = run_backtest(store, param("symbol", "ALL"), param("market", "spot"),
-                                          param("source", "cache"), param("end"),
-                                          param("fee_rate", .0005), param("slippage", .0002))
+                    runner = run_cb001 if url.path == "/api/cb001" else run_sma001
+                    result = runner(store, {key: values[0] for key,values in args.items()})
                     self.send_json(200, result)
                 except ValueError as exc:
                     self.send_json(400, {"error": str(exc)})
@@ -114,7 +112,7 @@ def handler(store):
             if url.path == "/api/research-refresh":
                 asset = parse_qs(url.query).get("asset", ["BTC"])[0]
                 if asset not in locks:
-                    self.send_json(400, {"error": "仅支持 BTC 和 ETH"})
+                    self.send_json(400, {"error": "仅支持 BTC、ETH、XRP 和 LTC"})
                     return
                 lock = locks[asset]
                 if not lock.acquire(blocking=False):
@@ -147,7 +145,7 @@ def handler(store):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="BTC / ETH local market dashboard")
+    parser = argparse.ArgumentParser(description="Local crypto market dashboard")
     parser.add_argument("--dir", default="data")
     parser.add_argument("--port", default=8765, type=int)
     args = parser.parse_args()

@@ -17,7 +17,8 @@ import pandas as pd
 
 from .processor import features
 
-SYMBOLS = ("BTCUSDT", "ETHUSDT")
+ASSETS = ("BTC", "ETH", "XRP", "LTC")
+SYMBOLS = tuple(f"{asset}USDT" for asset in ASSETS)
 BASE = {"spot": "https://data-api.binance.vision/api/v3",
         "perp": "https://fapi.binance.com/fapi/v1"}
 STEPS = {"1m": 60000, "5m": 300000, "15m": 900000, "1h": 3600000,
@@ -36,7 +37,7 @@ def millis(value):
 
 def validate(symbol, market):
     if symbol not in SYMBOLS or market not in BASE:
-        raise ValueError("Use BTCUSDT or ETHUSDT, and spot or perp")
+        raise ValueError(f"支持的交易对为 {', '.join(SYMBOLS)}，市场为 spot 或 perp")
 
 
 def fetch(market, endpoint, params):
