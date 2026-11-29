@@ -21,8 +21,11 @@
 <div id="series-detail" class="scroll"></div>
 </section>
 </section><section id="backtest-view" hidden>
-<div class="intro"><div><h1>kimracn 策略回测</h1><p>SMA001 双均线 · CB001 唐奇安通道 · SR001 支撑阻力突破 · BTC / ETH / XRP / LTC 独立计算</p></div></div>
-<form class="panel backtest-form" id="backtest-form">
+<div class="intro"><div><h1>kimracn 策略回测</h1></div></div>
+<nav id="backtest-strategies" class="bt-strategies" aria-label="回测策略"></nav>
+<details id="backtest-settings" class="panel bt-settings" open>
+<summary>回测设置</summary>
+<form class="backtest-form" id="backtest-form">
 <label>市场 <select name="market"><option value="spot">Binance 现货</option><option value="perp">Binance USDT 永续</option></select></label>
 <label>数据 <select name="source"><option value="public">补取公开行情</option><option value="cache">仅用本地缓存</option></select></label>
 <label>起始日（UTC，含） <input name="start" type="date" required></label>
@@ -44,6 +47,7 @@
 <button class="primary" type="submit">同时运行三条策略</button>
 </form>
 <p class="bt-caption">CB001：5 分钟 K 线，前 20 根高低点为入场通道，前 10 根为退出通道，信号收盘确认、下一根开盘成交；突破阈值为 0.1%，现货不做空，平仓后从后续 K 线重新判断。SMA001 保持原有 1 分钟实现。三条策略共用日期、初始资金、仓位比例、手续费、滑点和市场设置；样本内外独立从空仓开始。区间最长 30 天。SR001 等右侧 K 线收盘后确认高低点，同一极值每个样本仅用一次，持仓按入场时锁定的支撑或阻力退出。</p>
+</details>
 <p id="backtest-status" class="status" role="status"></p>
-<div id="backtest-results"></div>
+<div id="backtest-results" aria-live="polite"></div>
 </section></main></body></html>
