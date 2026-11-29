@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>喵喵交易</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><script src="/research.js" defer></script><script src="/backtest.js" defer></script></head>
+<body><header class="top"><div class="brand"><span>◈</span> 喵喵交易</div><div class="source">Binance <b>·</b> UTC</div></header>
+<main><nav class="navigation" aria-label="工作区"><button id="show-research" aria-pressed="true">市场研究</button><button id="show-market" aria-pressed="false">K 线终端</button><button id="show-backtest" aria-pressed="false">kimracn 回测</button></nav><div id="market-view" hidden><div class="intro"><div><h1>市场行情</h1><p id="description">读取本地行情 · Binance 公开数据</p></div><button id="refresh" class="primary">从 Binance 更新</button></div>
+<div class="controls"><div class="group" id="symbols" aria-label="标的"><button data-value="BTCUSDT">BTC</button><button data-value="ETHUSDT">ETH</button></div><div class="group" id="markets" aria-label="市场"><button data-value="spot">现货</button><button data-value="perp">USDT 永续</button></div><label>周期 <select id="interval"><option>1m</option><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1d</option></select></label></div>
+<p class="status" role="status" id="status"></p>
+<section id="metrics" class="metrics" aria-label="行情指标"></section>
+<section class="panel"><div class="panelhead"><div><h2 id="chart-title">收盘价走势</h2><p id="window"></p></div><span class="unit">USDT</span></div><canvas id="chart" role="img" aria-label="收盘价走势"></canvas><p id="empty" hidden>此周期暂无本地 K 线。点击“从 Binance 更新”采集数据。</p></section>
+<section class="panel"><div class="panelhead"><div><h2>最近已收盘 K 线</h2><p>开盘时间使用 UTC</p></div></div><div class="scroll"><table><thead><tr><th>开盘时间</th><th>开盘</th><th>最高</th><th>最低</th><th>收盘</th><th>成交量</th></tr></thead><tbody id="rows"></tbody></table></div></section>
+</div><section id="research-view">
+<div class="intro"><div><h1>衍生品与市场结构</h1><p>公开数据 · 本地归档 · UTC</p></div><button id="research-refresh" class="primary">同步研究数据</button></div>
+<div class="controls"><div class="group" id="research-assets" aria-label="研究标的"><button data-asset="BTC" aria-pressed="true">BTC</button><button data-asset="ETH" aria-pressed="false">ETH</button></div>
+<label><input type="checkbox" id="research-auto"> 每 60 秒同步</label></div>
+<p class="status" id="research-status" role="status"></p>
+<div id="category-tabs" class="category-tabs" aria-label="数据类别"></div>
+<div id="research-cards" class="research-cards"></div>
+<section class="panel" aria-label="历史序列">
+<div class="panelhead"><div><h2 id="series-title">历史序列</h2><p id="series-meta"></p></div><label>范围 <select id="series-range"><option value="1">1 日</option><option value="7" selected>7 日</option><option value="30">30 日</option><option value="all">全部本地</option></select></label></div>
+<canvas id="series-chart" role="img" aria-label="选中指标的历史曲线" hidden></canvas><p id="series-empty"></p>
+<div id="series-detail" class="scroll"></div>
+</section>
+</section><section id="backtest-view" hidden>
+<div class="intro"><div><h1>kimracn 策略回测</h1><p>RSI14 · 5 分钟 · 7 天 · 历史模拟</p></div></div>
+<form class="panel backtest-form" id="backtest-form">
+<label>标的 <select name="symbol"><option value="ALL">BTC + ETH（独立回测）</option><option value="BTCUSDT">BTC</option><option value="ETHUSDT">ETH</option></select></label>
+<label>市场 <select name="market"><option value="spot">Binance 现货</option><option value="perp">Binance USDT 永续</option></select></label>
+<label>数据 <select name="source"><option value="public">补取公开行情</option><option value="cache">仅用本地缓存</option></select></label>
+<label>截止时间（UTC） <input name="end" type="datetime-local" step="300"></label>
+<label>单边手续费（%） <input required name="fee" type="number" min="0" max="5" step="0.001" value="0.05"></label>
+<label>单边滑点（%） <input required name="slip" type="number" min="0" max="5" step="0.001" value="0.02"></label>
+<button class="primary" type="submit">开始回测</button>
+</form>
+<p class="bt-caption">截止时间留空时，使用最近 7 天已收盘 K 线。每笔 10 USDT，RSI &gt; 70 时做多、RSI &lt; 30 时平仓，RSI 信号在下一根开盘执行。上涨 10% 启动移动止盈，回落 3% 退出，固定止损 5%。</p>
+<p id="backtest-status" class="status" role="status"></p>
+<div id="backtest-results"></div>
+</section></main></body></html>
