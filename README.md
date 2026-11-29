@@ -1,6 +1,6 @@
 # 喵喵交易
 
-独立的 Python 数据层。使用 Binance 公开行情数据，标的为 BTCUSDT 和 ETHUSDT。数据按现货（`spot`）与 USDⓈ-M 永续（`perp`）区分。
+独立的 Python 数据层。使用 Binance 公开行情数据，标的为 BTCUSDT、ETHUSDT、XRPUSDT 和 LTCUSDT。数据按现货（`spot`）与 USDⓈ-M 永续（`perp`）区分。
 
 ## 安装与调用
 
@@ -62,13 +62,13 @@ funding = store.read("ETHUSDT", "perp", kind="funding")
 python -m crypto_data.dashboard
 ```
 
-默认地址为 `http://127.0.0.1:8765/`。页面支持 BTC / ETH、现货 / USDT 永续和 K 线周期切换，显示收盘趋势、报价、最近 K 线和可用的衍生品数据。初始现货样本来自项目联机测试，页面标出样本时点。点击「从 Binance 更新」会同步所选组合的最近 120 根已收盘 K 线及最新快照，并显示数据质量统计。永续联机结果取决于当前网络能否访问 Binance 永续 API。
+默认地址为 `http://127.0.0.1:8765/`。页面支持 BTC / ETH / XRP / LTC、现货 / USDT 永续和 K 线周期切换，显示收盘趋势、报价、最近 K 线和可用的衍生品数据。初始现货样本来自项目联机测试，页面标出样本时点。点击「从 Binance 更新」会同步所选组合的最近 120 根已收盘 K 线及最新快照，并显示数据质量统计。永续联机结果取决于当前网络能否访问 Binance 永续 API。
 
 ## 市场研究工作区
 
 启动 `python -m crypto_data.dashboard` 后，打开「市场研究」。按标的及数据分类筛选，点选指标可查看历史曲线和最近记录。盘口页面同时列出买卖挂单和价差。网页支持手动更新及页面打开时的每分钟轮询。
 
-可在网页关闭时通过 `python -m crypto_data.research BTC` 和 `python -m crypto_data.research ETH` 同步单个标的。读取接口与现有 `DataStore` 共用数据库，原始响应存于 `data/raw/research/`，规范化记录与最近更新状态分别存入 `research`、`research_status` 表。
+可在网页关闭时通过 `python -m crypto_data.research BTC` 和 `python -m crypto_data.research ETH` 同步单个标的。XRP 和 LTC 使用相同命令，替换标的即可。读取接口与现有 `DataStore` 共用数据库，原始响应存于 `data/raw/research/`，规范化记录与最近更新状态分别存入 `research`、`research_status` 表。
 
 ```python
 from crypto_data.research import ResearchStore
@@ -82,6 +82,10 @@ print(store.read_series("ETH", "gate_basis", start="2026-11-25T00:00:00Z", limit
 
 对于后续获得授权的 CoinGlass 账户，`crypto_data.research.coinglass_get(endpoint, params)` 可读取服务端环境变量 `COINGLASS_API_KEY` 调用官方 API。当前同步流程使用已列出的公开数据源。
 
-## kimracn 回测
+## 策略回测
 
-网页的「kimracn 回测」复用桌面 chanGy OKX 当前启用的 `rsi14_5m_trailing_v6` 模拟引擎，原始引擎及 MIT 许可证在 `crypto_data/chan_rsi.py` 和 `LICENSE-chanGy`。适配层使用本项目的 Binance 现货或 USDⓈ-M 永续 5 分钟 K 线，固定 7 天，支持 BTC、ETH 单独或分别回测。截止时间按 UTC，空白代表最近已收盘的边界。完整窗口需要 2,016 根 K 线，存在缺口时返回首个缺口。手续费与滑点按单边百分比输入。结果依市场、日期和成本假设而异。
+SMA001 使用连续 1 分钟 K 线，按短均线与长均线的相对偏离率生成信号。默认 SMA5、SMA50、正负 0.1% 阈值、连续 3 根确认。交易安排在信号确认后的下一根开盘。固定初始资金比例确定名义仓位，开仓金额含费用上限受可用资金限制。样本内外共享预热规则，各自独立从空仓和相同初始资金开始。年化按全年 365 日复利外推，夏普使用日收益率及零无风险利率，胜率和盈亏比按已平仓交易计算。资金曲线包含未平仓估值。永续按 Binance 结算时刻、费率和标记价计费，需要相应数据覆盖。公开回测历史单独缓存到 `data/sma001/`。
+
+CB001 使用 5 分钟 K 线。入场通道为不含当前 K 线的前 20 根最高价/最低价，退出通道为前 10 根最高价/最低价；收盘价越过入场轨道 0.1% 形成信号，下一根开盘模拟成交。现货仅做多；永续支持多空。退出信号在下一根开盘平仓，平仓后由之后的 K 线重新判断入场，不在同一根信号中反手。页面一次运行 CB001 与 SMA001 对照：沿用同一组 UTC 起止/分界日期、初始资金、仓位比例、手续费、滑点和市场设置；CB001 通道使用样本前 20 根 5 分钟 K 线预热。CB001 额外报告毛/净收益、平均持仓时间、手续费与滑点成本。CB001 公开历史单独缓存到 `data/cb001/`；策略只读取市场数据，不包含实盘下单。
+
+SR001 默认使用 5 分钟 K 线，回看 60 根，以左右各 3 根已收盘 K 线确认局部极值，默认突破幅度为 0.1%。这些参数可在「kimracn 回测」页调整。价位首次触发入场后，在同一样本内不再用于开仓。持仓按入场时锁定的原支撑位或阻力位退出。回测表单一次运行三条策略，按币种展示样本内和样本外结果。

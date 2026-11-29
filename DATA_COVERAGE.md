@@ -54,3 +54,7 @@
 - 核对了 CoinGlass 公开首页及官方认证说明。官方 API 需要具有对应权限的 API Key，已预留服务端适配器。
 
 [CoinGlass](https://www.coinglass.com/) · [CoinGlass API 认证](https://docs.coinglass.com/reference/authentication) · [Gate 永续公开接口](https://www.gate.com/docs/developers/apiv4/en/futures/) · [Deribit API](https://docs.deribit.com/) · [Alternative.me](https://alternative.me/crypto/fear-and-greed-index/)
+
+## XRP 与 LTC
+
+四币种版增加 XRPUSDT、LTCUSDT。联机验证覆盖 Binance 现货、Gate USDT 永续，以及 Deribit USDC 线性永续。Deribit 线性永续的持仓量按标记价换算为名义 USDC，跨所汇总沿用稳定币和美元近似等值口径。XRP 期权从 Deribit 的 USDC 期权列表按标的筛选，LTC 在该数据源未返回期权记录。两币种均未返回 DVOL 数据。恐惧与贪婪指数沿用同一 BTC 市场指标。两币种现货回测均使用 2,016 根已收盘的 5 分钟 K 线通过验证。
