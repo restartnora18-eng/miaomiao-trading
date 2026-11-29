@@ -3,14 +3,14 @@
 <title>喵喵交易</title><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script><script src="/research.js" defer></script><script src="/backtest.js" defer></script></head>
 <body><header class="top"><div class="brand"><span>◈</span> 喵喵交易</div><div class="source">Binance <b>·</b> UTC</div></header>
 <main><nav class="navigation" aria-label="工作区"><button id="show-research" aria-pressed="true">市场研究</button><button id="show-market" aria-pressed="false">K 线终端</button><button id="show-backtest" aria-pressed="false">kimracn 回测</button></nav><div id="market-view" hidden><div class="intro"><div><h1>市场行情</h1><p id="description">读取本地行情 · Binance 公开数据</p></div><button id="refresh" class="primary">从 Binance 更新</button></div>
-<div class="controls"><div class="group" id="symbols" aria-label="标的"><button data-value="BTCUSDT">BTC</button><button data-value="ETHUSDT">ETH</button></div><div class="group" id="markets" aria-label="市场"><button data-value="spot">现货</button><button data-value="perp">USDT 永续</button></div><label>周期 <select id="interval"><option>1m</option><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1d</option></select></label></div>
+<div class="controls"><div class="group" id="symbols" aria-label="标的"><button data-value="BTCUSDT">BTC</button><button data-value="ETHUSDT">ETH</button><button data-value="XRPUSDT">XRP</button><button data-value="LTCUSDT">LTC</button></div><div class="group" id="markets" aria-label="市场"><button data-value="spot">现货</button><button data-value="perp">USDT 永续</button></div><label>周期 <select id="interval"><option>1m</option><option>5m</option><option>15m</option><option selected>1h</option><option>4h</option><option>1d</option></select></label></div>
 <p class="status" role="status" id="status"></p>
 <section id="metrics" class="metrics" aria-label="行情指标"></section>
 <section class="panel"><div class="panelhead"><div><h2 id="chart-title">收盘价走势</h2><p id="window"></p></div><span class="unit">USDT</span></div><canvas id="chart" role="img" aria-label="收盘价走势"></canvas><p id="empty" hidden>此周期暂无本地 K 线。点击“从 Binance 更新”采集数据。</p></section>
 <section class="panel"><div class="panelhead"><div><h2>最近已收盘 K 线</h2><p>开盘时间使用 UTC</p></div></div><div class="scroll"><table><thead><tr><th>开盘时间</th><th>开盘</th><th>最高</th><th>最低</th><th>收盘</th><th>成交量</th></tr></thead><tbody id="rows"></tbody></table></div></section>
 </div><section id="research-view">
 <div class="intro"><div><h1>衍生品与市场结构</h1><p>公开数据 · 本地归档 · UTC</p></div><button id="research-refresh" class="primary">同步研究数据</button></div>
-<div class="controls"><div class="group" id="research-assets" aria-label="研究标的"><button data-asset="BTC" aria-pressed="true">BTC</button><button data-asset="ETH" aria-pressed="false">ETH</button></div>
+<div class="controls"><div class="group" id="research-assets" aria-label="研究标的"><button data-asset="BTC" aria-pressed="true">BTC</button><button data-asset="ETH" aria-pressed="false">ETH</button><button data-asset="XRP" aria-pressed="false">XRP</button><button data-asset="LTC" aria-pressed="false">LTC</button></div>
 <label><input type="checkbox" id="research-auto"> 每 60 秒同步</label></div>
 <p class="status" id="research-status" role="status"></p>
 <div id="category-tabs" class="category-tabs" aria-label="数据类别"></div>
@@ -21,17 +21,29 @@
 <div id="series-detail" class="scroll"></div>
 </section>
 </section><section id="backtest-view" hidden>
-<div class="intro"><div><h1>kimracn 策略回测</h1><p>RSI14 · 5 分钟 · 7 天 · 历史模拟</p></div></div>
+<div class="intro"><div><h1>kimracn 策略回测</h1><p>SMA001 双均线 · CB001 唐奇安通道 · SR001 支撑阻力突破 · BTC / ETH / XRP / LTC 独立计算</p></div></div>
 <form class="panel backtest-form" id="backtest-form">
-<label>标的 <select name="symbol"><option value="ALL">BTC + ETH（独立回测）</option><option value="BTCUSDT">BTC</option><option value="ETHUSDT">ETH</option></select></label>
 <label>市场 <select name="market"><option value="spot">Binance 现货</option><option value="perp">Binance USDT 永续</option></select></label>
 <label>数据 <select name="source"><option value="public">补取公开行情</option><option value="cache">仅用本地缓存</option></select></label>
-<label>截止时间（UTC） <input name="end" type="datetime-local" step="300"></label>
-<label>单边手续费（%） <input required name="fee" type="number" min="0" max="5" step="0.001" value="0.05"></label>
-<label>单边滑点（%） <input required name="slip" type="number" min="0" max="5" step="0.001" value="0.02"></label>
-<button class="primary" type="submit">开始回测</button>
+<label>起始日（UTC，含） <input name="start" type="date" required></label>
+<label>分界日（样本外起点） <input name="split" type="date" required></label>
+<label>截止日（UTC，不含） <input name="end" type="date" required></label>
+<label>初始资金（USDT） <input name="initial" type="number" min="0.01" step="0.01" value="1000" required></label>
+<label>短均线（根） <input name="fast" type="number" min="1" max="1439" value="5" required></label>
+<label>长均线（根） <input name="slow" type="number" min="2" max="1440" value="50" required></label>
+<label>偏离阈值（%） <input name="threshold" type="number" min="0.0001" max="100" step="any" value="0.1" required></label>
+<label>连续确认（根） <input name="confirmation" type="number" min="1" max="1440" value="3" required></label>
+<label>仓位比例（%） <input name="allocation" type="number" min="0.01" max="100" step="any" value="95" required></label>
+<label>单边手续费（%） <input name="fee_rate" type="number" min="0" max="5" step="any" value="0.05" required></label>
+<label>单边滑点（%） <input name="slippage" type="number" min="0" max="5" step="any" value="0.02" required></label>
+<label>SR001 K 线周期 <select name="sr_interval"><option value="1m">1 分钟</option><option value="5m" selected>5 分钟</option><option value="15m">15 分钟</option><option value="1h">1 小时</option></select></label>
+<label>SR001 回看根数 <input name="sr_lookback" type="number" min="3" max="1440" value="60" required></label>
+<label>SR001 左侧根数 <input name="sr_left" type="number" min="1" max="120" value="3" required></label>
+<label>SR001 右侧根数 <input name="sr_right" type="number" min="1" max="120" value="3" required></label>
+<label>SR001 突破幅度（%） <input name="sr_buffer" type="number" min="0" max="99" step="any" value="0.1" required></label>
+<button class="primary" type="submit">同时运行三条策略</button>
 </form>
-<p class="bt-caption">截止时间留空时，使用最近 7 天已收盘 K 线。每笔 10 USDT，RSI &gt; 70 时做多、RSI &lt; 30 时平仓，RSI 信号在下一根开盘执行。上涨 10% 启动移动止盈，回落 3% 退出，固定止损 5%。</p>
+<p class="bt-caption">CB001：5 分钟 K 线，前 20 根高低点为入场通道，前 10 根为退出通道，信号收盘确认、下一根开盘成交；突破阈值为 0.1%，现货不做空，平仓后从后续 K 线重新判断。SMA001 保持原有 1 分钟实现。三条策略共用日期、初始资金、仓位比例、手续费、滑点和市场设置；样本内外独立从空仓开始。区间最长 30 天。SR001 等右侧 K 线收盘后确认高低点，同一极值每个样本仅用一次，持仓按入场时锁定的支撑或阻力退出。</p>
 <p id="backtest-status" class="status" role="status"></p>
 <div id="backtest-results"></div>
 </section></main></body></html>

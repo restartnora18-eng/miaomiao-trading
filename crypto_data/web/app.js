@@ -1,6 +1,6 @@
 const el = id => document.getElementById(id);
 const state = {symbol:"BTCUSDT", market:"spot", interval:"1h"};
-const format = value => value == null ? "—" : Number(value).toLocaleString("en-US",{maximumFractionDigits:2});
+const format = value => value == null ? "—" : Number(value).toLocaleString("en-US",{maximumFractionDigits:state.symbol==="XRPUSDT"?6:2});
 const utc = value => value ? value.slice(0,16).replace("T"," ") : "—";
 let version = 0;
 let bars = [];
