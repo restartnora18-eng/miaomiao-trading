@@ -17,8 +17,11 @@ data/
 *.db
 *.db-*
 *.sqlite-*
+*.sqlite3-*
 *.feather
 *.parquet
+*.csv
+*.tsv
 *.fthypt
 *.jsonl
 *.log
@@ -28,7 +31,13 @@ data/
 *.zip
 *.tar.gz
 *.tgz
+*.p12
+*.pfx
 .DS_Store
+.direnv/
+.secrets/
+backup/
+backups/
 .codex/
 .agents/
 screenshots/
