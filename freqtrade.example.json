@@ -1,0 +1,8 @@
+{
+  "url": "http://localhost:YOUR_PORT",
+  "data_dir": "PATH_TO_FREQTRADE_OHLCV_DIRECTORY",
+  "exchange": "okx",
+  "market": "spot",
+  "username": "",
+  "password": ""
+}
