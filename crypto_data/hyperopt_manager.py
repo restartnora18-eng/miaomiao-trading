@@ -222,6 +222,8 @@ class HyperoptManager:
                                                  "initial": defaults.initial, "allocation": defaults.allocation,
                                                  "fee": defaults.fee, "slippage": defaults.slippage}}
             runner = BacktestManager(config=self.config)
+            runner.root = jobdir / "backtests"
+            runner.root.mkdir(mode=0o700)
             ft_result = runner._freqtrade(job_id, validation_request, process_hook=self._set_process)
             if self.cancel_requested:
                 with self.lock: self.job["state"] = "cancelled"
