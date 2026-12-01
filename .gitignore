@@ -4,6 +4,7 @@ data/
 .local_backups/
 .freqtrade_jobs/
 .freqtrade_backtests/
+.hyperopt_jobs/
 .env
 .env.*
 *.local.json

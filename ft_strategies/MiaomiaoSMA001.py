@@ -17,6 +17,10 @@ class MiaomiaoSMA001(IStrategy):
     ignore_roi_if_entry_signal = True
     order_types = {"entry": "market", "exit": "market", "stoploss": "market", "stoploss_on_exchange": False}
 
+    def __init__(self, config):
+        super().__init__(config)
+        self.startup_candle_count = int(os.environ.get("MIAOMIAO_SMA_SLOW", "50"))
+
     def bot_start(self, **kwargs):
         self.fast = int(os.environ.get("MIAOMIAO_SMA_FAST", "5"))
         self.slow = int(os.environ.get("MIAOMIAO_SMA_SLOW", "50"))

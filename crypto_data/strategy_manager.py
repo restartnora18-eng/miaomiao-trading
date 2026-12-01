@@ -166,7 +166,7 @@ class BacktestManager:
         finally:
             self.execution_lock.release()
 
-    def _freqtrade(self, job_id, request):
+    def _freqtrade(self, job_id, request, process_hook=None):
         data_dir = Path(self.config["data_dir"]).resolve()
         ftroot = data_dir.parents[2]
         params = request["parameters"]
@@ -200,7 +200,9 @@ class BacktestManager:
         log_path = self.root / f"{job_id}.log"
         with os.fdopen(os.open(log_path, os.O_WRONLY|os.O_CREAT|os.O_EXCL, 0o600), "w") as log:
             process = subprocess.Popen(command, cwd=ftroot, env=env, stdin=subprocess.DEVNULL,
-                                       stdout=log, stderr=subprocess.STDOUT)
+                                       stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+            if process_hook:
+                process_hook(process)
             code = process.wait()
         if code:
             raise RuntimeError("Freqtrade 回测失败，请查看脱敏日志")

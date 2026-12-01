@@ -16,6 +16,7 @@ from .research import ResearchStore, collect
 from .freqtrade_adapter import FreqtradeClient, coverage
 from .freqtrade_download import DownloadManager
 from .strategy_manager import BacktestManager
+from .hyperopt_manager import HyperoptManager
 
 WEB_ASSETS = Path(__file__).with_name("web")
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
@@ -24,13 +25,15 @@ STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascri
           "/backtest.js": ("backtest.js", "text/javascript"),
           "/freqtrade.js": ("freqtrade.js", "text/javascript"),
           "/freqtrade-download.js": ("freqtrade-download.js", "text/javascript"),
-          "/strategy-manager.js": ("strategy-manager.js", "text/javascript")}
+          "/strategy-manager.js": ("strategy-manager.js", "text/javascript"),
+          "/hyperopt.js": ("hyperopt.js", "text/javascript")}
 
 
 def handler(store):
     backtest_lock = Lock()
     downloads = DownloadManager()
     strategy_backtests = BacktestManager(execution_lock=backtest_lock)
+    hyperopt = HyperoptManager(execution_lock=backtest_lock)
     locks = {asset: Lock() for asset in ASSETS}
     class Dashboard(BaseHTTPRequestHandler):
         def reply(self, status, content, mime):
@@ -59,6 +62,9 @@ def handler(store):
                 return
             if url.path == "/api/strategies":
                 self.send_json(200, strategy_backtests.snapshot())
+                return
+            if url.path == "/api/hyperopt":
+                self.send_json(200, hyperopt.snapshot())
                 return
             if url.path == "/api/strategies/history":
                 try:
@@ -109,13 +115,26 @@ def handler(store):
 
         def do_POST(self):
             url = urlsplit(self.path)
-            if url.path not in ("/api/refresh", "/api/research-refresh", "/api/backtest", "/api/cb001", "/api/freqtrade/download", "/api/strategies/backtest"):
+            if url.path not in ("/api/refresh", "/api/research-refresh", "/api/backtest", "/api/cb001", "/api/freqtrade/download", "/api/strategies/backtest", "/api/hyperopt", "/api/hyperopt/cancel"):
                 self.send_error(404)
                 return
             # A browser on a foreign origin cannot trigger local ingestion.
             origin = self.headers.get("Origin")
             if origin and origin != f"http://{self.headers.get('Host')}":
                 self.send_json(403, {"error": "请求必须来自本地页面"})
+                return
+            if url.path in ("/api/hyperopt", "/api/hyperopt/cancel"):
+                try:
+                    if url.path.endswith("/cancel"):
+                        self.send_json(200, hyperopt.cancel())
+                    else:
+                        size = int(self.headers.get("Content-Length", "0"))
+                        if size < 1 or size > 4096: raise ValueError("无效优化请求")
+                        self.send_json(202, hyperopt.start(json.loads(self.rfile.read(size))))
+                except ValueError as exc:
+                    self.send_json(400, {"error": str(exc)})
+                except RuntimeError as exc:
+                    self.send_json(409, {"error": str(exc)})
                 return
             if url.path == "/api/freqtrade/download":
                 try:
