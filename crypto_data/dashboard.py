@@ -14,17 +14,20 @@ from .cb_backtest import run as run_cb001
 from .layer import ASSETS, STEPS, validate
 from .research import ResearchStore, collect
 from .freqtrade_adapter import FreqtradeClient, coverage
+from .freqtrade_download import DownloadManager
 
 WEB_ASSETS = Path(__file__).with_name("web")
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"),
           "/research.js": ("research.js", "text/javascript"),
           "/backtest.js": ("backtest.js", "text/javascript"),
-          "/freqtrade.js": ("freqtrade.js", "text/javascript")}
+          "/freqtrade.js": ("freqtrade.js", "text/javascript"),
+          "/freqtrade-download.js": ("freqtrade-download.js", "text/javascript")}
 
 
 def handler(store):
     backtest_lock = Lock()
+    downloads = DownloadManager()
     locks = {asset: Lock() for asset in ASSETS}
     class Dashboard(BaseHTTPRequestHandler):
         def reply(self, status, content, mime):
@@ -48,6 +51,9 @@ def handler(store):
 
         def do_GET(self):
             url = urlsplit(self.path)
+            if url.path == "/api/freqtrade/download":
+                self.send_json(200, downloads.snapshot())
+                return
             if url.path == "/api/freqtrade/status":
                 try:
                     self.send_json(200, {"connection": FreqtradeClient().status(), "coverage": coverage()})
@@ -91,13 +97,25 @@ def handler(store):
 
         def do_POST(self):
             url = urlsplit(self.path)
-            if url.path not in ("/api/refresh", "/api/research-refresh", "/api/backtest", "/api/cb001"):
+            if url.path not in ("/api/refresh", "/api/research-refresh", "/api/backtest", "/api/cb001", "/api/freqtrade/download"):
                 self.send_error(404)
                 return
             # A browser on a foreign origin cannot trigger local ingestion.
             origin = self.headers.get("Origin")
             if origin and origin != f"http://{self.headers.get('Host')}":
                 self.send_json(403, {"error": "请求必须来自本地页面"})
+                return
+            if url.path == "/api/freqtrade/download":
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if size < 1 or size > 4096:
+                        raise ValueError("无效的下载请求")
+                    request = json.loads(self.rfile.read(size))
+                    self.send_json(202, downloads.start(request))
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self.send_json(400, {"error": str(exc)})
+                except RuntimeError as exc:
+                    self.send_json(409, {"error": str(exc)})
                 return
             if url.path in ("/api/backtest", "/api/cb001"):
                 if not backtest_lock.acquire(blocking=False):

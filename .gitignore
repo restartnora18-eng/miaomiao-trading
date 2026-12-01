@@ -2,6 +2,7 @@
 __pycache__/
 data/
 .local_backups/
+.freqtrade_jobs/
 .env
 .env.*
 *.local.json
