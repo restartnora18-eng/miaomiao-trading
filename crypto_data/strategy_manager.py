@@ -73,7 +73,7 @@ def self_result(request, data_dir, raw_path=None):
     if request["strategy"] == "SMA001":
         warm = start - pd.Timedelta(minutes=cfg.slow-1)
     elif request["strategy"] == "CB001":
-        warm = start - pd.Timedelta(minutes=100)
+        warm = start - pd.Timedelta(minutes=5 * request.get("cb_parameters", {}).get("entry_period", 20))
     else:
         sr = SRSettings(**request["sr_parameters"])
         warm = start - pd.Timedelta(seconds=(sr.lookback + sr.left - 1) * sr.step)
@@ -85,7 +85,7 @@ def self_result(request, data_dir, raw_path=None):
         prepared = indicators(frame, cfg)
         outcome = simulate(prepared[prepared.time >= start], [], "spot", cfg)
     elif request["strategy"] == "CB001":
-        prepared = cb_indicators(frame)
+        prepared = cb_indicators(frame, **request.get("cb_parameters", {}))
         outcome = cb_simulate(prepared, [], "spot", cfg, evaluation_start=start, prepared=True)
     else:
         prepared = sr_levels(frame, sr)
@@ -192,6 +192,9 @@ class BacktestManager:
                    MIAOMIAO_SMA_START=request["start"], MIAOMIAO_EVALUATION_START=request["start"],
                    MIAOMIAO_INITIAL=str(params["initial"]), MIAOMIAO_ALLOCATION=str(params["allocation"]),
                    MIAOMIAO_FEE=str(params["fee"]), MIAOMIAO_SLIPPAGE=str(params["slippage"]))
+        if request.get("cb_parameters"):
+            env.update(MIAOMIAO_CB_ENTRY=str(request["cb_parameters"]["entry_period"]),
+                       MIAOMIAO_CB_EXIT=str(request["cb_parameters"]["exit_period"]))
         if request["sr_parameters"]:
             sr = request["sr_parameters"]
             env.update(MIAOMIAO_SR_LOOKBACK=str(sr["lookback"]), MIAOMIAO_SR_LEFT=str(sr["left"]),

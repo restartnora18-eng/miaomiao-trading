@@ -1,4 +1,4 @@
-"""Isolated, cancellable SMA001 Hyperopt with independent holdout backtest."""
+"""Isolated, cancellable strategy Hyperopt with independent holdout backtest."""
 from datetime import date, datetime, timezone
 from math import isfinite
 from pathlib import Path
@@ -21,9 +21,15 @@ DEFAULT_SPACE = {"fast": [3, 8], "slow": [30, 70], "confirmation": [2, 5], "thre
 LIMITS = {"fast": (1, 50, 20), "slow": (10, 200, 80), "confirmation": (1, 12, 12), "threshold_bps": (1, 100, 50)}
 
 
+SPACES = {"SMA001": DEFAULT_SPACE, "CB001": {"entry_period": [16, 24], "exit_period": [8, 12]},
+          "SR001": {"lookback": [50, 70], "buffer_bps": [8, 12]}}
+LIMITS.update(entry_period=(4, 100, 30), exit_period=(2, 50, 20),
+              lookback=(7, 180, 60), buffer_bps=(1, 50, 25))
+
+
 def validate(value):
-    if not isinstance(value, dict) or value.get("strategy") != "SMA001":
-        raise ValueError("目前仅支持 SMA001 参数优化")
+    if not isinstance(value, dict) or value.get("strategy") not in SPACES:
+        raise ValueError("不支持该优化策略")
     if value.get("pair") not in ("BTC/USDT", "ETH/USDT", "XRP/USDT", "LTC/USDT"):
         raise ValueError("无效交易对")
     try:
@@ -39,9 +45,9 @@ def validate(value):
     objective = value.get("objective", "sharpe")
     if objective not in OBJECTIVES:
         raise ValueError("无效优化目标")
-    space = value.get("space", DEFAULT_SPACE)
-    if not isinstance(space, dict) or set(space) != set(DEFAULT_SPACE):
-        raise ValueError("搜索空间必须包含四个 SMA 参数")
+    space = value.get("space", SPACES[value["strategy"]])
+    if not isinstance(space, dict) or set(space) != set(SPACES[value["strategy"]]):
+        raise ValueError("搜索参数与策略不匹配")
     cleaned = {}
     for name, bounds in space.items():
         try:
@@ -52,14 +58,16 @@ def validate(value):
         if not minimum <= low < high <= maximum or high-low > width:
             raise ValueError(f"{name} 搜索边界超出安全范围")
         cleaned[name] = [low, high]
-    if cleaned["fast"][1] >= cleaned["slow"][0]:
+    if "entry_period" in cleaned and cleaned["exit_period"][1] >= cleaned["entry_period"][0]:
+        raise ValueError("退出周期须小于入场周期")
+    if "fast" in cleaned and cleaned["fast"][1] >= cleaned["slow"][0]:
         raise ValueError("搜索空间须保证短均线始终小于长均线")
-    return {"strategy": "SMA001", "pair": value["pair"], "start": start.isoformat(),
+    return {"strategy": value["strategy"], "pair": value["pair"], "start": start.isoformat(),
             "split": split.isoformat(), "end": end.isoformat(), "epochs": epochs,
             "workers": workers, "objective": objective, "space": cleaned}
 
 
-def summarize_epochs(path):
+def summarize_epochs(path, space=DEFAULT_SPACE):
     records = []
     with path.open() as f:
         for line in f:
@@ -78,7 +86,7 @@ def summarize_epochs(path):
                 continue
     records.sort(key=lambda row: row["loss"])
     sensitivity = {}
-    for name in DEFAULT_SPACE:
+    for name in space:
         groups = {}
         for row in records:
             value = row["params"].get(name)
@@ -98,6 +106,12 @@ class HyperoptManager:
         self.job = None
         self.process = None
         self.cancel_requested = False
+        try:
+            self.job = json.loads((self.root / "latest.json").read_text())
+            if self.job["state"] == "pending":
+                self.job.update(state="interrupted", error="服务中断，需重新运行")
+        except (OSError, ValueError, KeyError, TypeError):
+            pass
 
     def start(self, value):
         request = validate(value)
@@ -108,18 +122,29 @@ class HyperoptManager:
                 raise RuntimeError("已有参数优化任务")
             if external_download_running() or not self.execution_lock.acquire(blocking=False):
                 raise RuntimeError("下载或回测任务正在运行；暂缓参数优化")
-            self.root.mkdir(mode=0o700, exist_ok=True)
+            try:
+                self.root.mkdir(mode=0o700, exist_ok=True)
+            except OSError:
+                self.execution_lock.release()
+                raise
             job_id = uuid.uuid4().hex
             self.job = {"id": job_id, "state": "pending", "request": request, "progress": 0,
                         "peak_rss_mb": 0, "error": None, "ranking": [], "sensitivity": {},
                         "holdout": None, "logs": []}
             self.cancel_requested = False
             try:
+                self._save_state(job_id)
                 threading.Thread(target=self._run, args=(job_id, request), daemon=True).start()
             except Exception:
+                self.job.update(state="failed", error="无法启动优化任务")
                 self.execution_lock.release()
                 raise
         return self.snapshot()
+
+    def _save_state(self, job_id):
+        state_file = self.root / (job_id + ".tmp")
+        state_file.write_text(json.dumps(self.job, default=str))
+        state_file.replace(self.root / "latest.json")
 
     def cancel(self):
         with self.lock:
@@ -129,18 +154,30 @@ class HyperoptManager:
             self.job["state"] = "cancelling"
             process = self.process
         if process and process.poll() is None:
-            os.killpg(process.pid, signal.SIGTERM)
+            self._signal(process, signal.SIGTERM)
         return self.snapshot()
+
+    @staticmethod
+    def _signal(process, sig):
+        try:
+            os.killpg(process.pid, sig)
+        except ProcessLookupError:
+            pass
 
     def _set_process(self, process):
         with self.lock:
             self.process = process
             if self.cancel_requested and process.poll() is None:
-                os.killpg(process.pid, signal.SIGTERM)
+                self._signal(process, signal.SIGTERM)
 
     def _watch(self, process, epochs_dir=None, epochs=0):
         self._set_process(process)
+        stopping_since = None
         while process.poll() is None:
+            if self.cancel_requested:
+                stopping_since = stopping_since or time.monotonic()
+                if time.monotonic() - stopping_since > 5:
+                    self._signal(process, signal.SIGKILL)
             time.sleep(.5)
             scan = subprocess.run(["ps", "-axo", "pgid=,rss="], capture_output=True, text=True)
             rss = 0
@@ -161,7 +198,7 @@ class HyperoptManager:
                 with self.lock:
                     self.cancel_requested = True
                     self.job["state"] = "cancelling"
-                os.killpg(process.pid, signal.SIGTERM)
+                self._signal(process, signal.SIGTERM)
         with self.lock:
             self.process = None
         return process.wait()
@@ -184,16 +221,19 @@ class HyperoptManager:
             defaults = Settings()
             command = [str(ftroot/".venv/bin/freqtrade"), "hyperopt", "--config", str(ftroot/"config.json"),
                        "--config", str(override), "--userdir", str(userdir), "--datadir", str(data_dir),
-                       "--strategy-path", str(ROOT/"ft_strategies"), "--strategy", "MiaomiaoSMA001Hyperopt",
-                       "--pairs", request["pair"], "--timeframe", "1m", "--timerange",
+                       "--strategy-path", str(ROOT/"ft_strategies"), "--strategy", f"Miaomiao{request['strategy']}Hyperopt",
+                       "--pairs", request["pair"], "--timeframe", "1m" if request["strategy"] == "SMA001" else "5m", "--timerange",
                        request["start"].replace("-", "")+"-"+request["split"].replace("-", ""),
                        "--stake-amount", str(defaults.initial*defaults.allocation), "--dry-run-wallet", str(defaults.initial),
                        "--fee", str(defaults.fee), "--max-open-trades", "1", "--data-format-ohlcv", "feather",
                        "--spaces", "buy", "--epochs", str(request["epochs"]), "--job-workers", str(request["workers"]),
                        "--hyperopt-loss", OBJECTIVES[request["objective"]], "--min-trades", "1", "--disable-param-export"]
+            if request["strategy"] != "SMA001":
+                command.append("--analyze-per-epoch")
             env = os.environ.copy()
+            env["MIAOMIAO_EVALUATION_START"] = request["start"]
             for name, bounds in request["space"].items():
-                key = {"fast": "FAST", "slow": "SLOW", "confirmation": "CONFIRM", "threshold_bps": "THRESHOLD_BPS"}[name]
+                key = {"fast": "FAST", "slow": "SLOW", "confirmation": "CONFIRM", "threshold_bps": "THRESHOLD_BPS"}.get(name, name.upper())
                 env["MIAOMIAO_OPT_"+key] = f"{bounds[0]}:{bounds[1]}"
             env["MIAOMIAO_OPT_START"] = request["start"]
             env["PYTHONPATH"] = str(ROOT) + os.pathsep + env.get("PYTHONPATH", "")
@@ -209,39 +249,55 @@ class HyperoptManager:
                 raise RuntimeError("Freqtrade Hyperopt 失败，请查看脱敏日志")
             files = list((userdir / "hyperopt_results").glob("*.fthypt"))
             if not files: raise ValueError("Freqtrade 未生成优化结果")
-            records, sensitivity = summarize_epochs(max(files, key=lambda p: p.stat().st_mtime))
+            records, sensitivity = summarize_epochs(max(files, key=lambda p: p.stat().st_mtime), request["space"])
             if not records: raise ValueError("优化没有有效轮次")
             with self.lock:
                 self.job.update(state="validating", progress=.9, ranking=records[:10], sensitivity=sensitivity)
             best = records[0]["params"]
-            validation_request = {"strategy": "SMA001", "pair": request["pair"], "start": request["split"],
-                                  "end": request["end"], "timeframe": "1m", "sr_parameters": None,
-                                  "parameters": {"fast": int(best["fast"]), "slow": int(best["slow"]),
-                                                 "confirmation": int(best["confirmation"]),
-                                                 "threshold": float(best["threshold_bps"])/10000,
-                                                 "initial": defaults.initial, "allocation": defaults.allocation,
-                                                 "fee": defaults.fee, "slippage": defaults.slippage}}
+            from .strategy_manager import validate as backtest_request
+            inputs = dict(strategy=request["strategy"], pair=request["pair"], engine="compare",
+                          start=request["split"], end=request["end"])
+            if request["strategy"] == "SMA001":
+                inputs.update(fast=best["fast"], slow=best["slow"], confirmation=best["confirmation"],
+                              threshold=best["threshold_bps"]/10000)
+            elif request["strategy"] == "SR001":
+                inputs.update(sr_lookback=best["lookback"], sr_buffer=best["buffer_bps"]/10000)
+            validation_request = backtest_request(inputs)
+            if request["strategy"] == "CB001":
+                validation_request["cb_parameters"] = best
             runner = BacktestManager(config=self.config)
             runner.root = jobdir / "backtests"
             runner.root.mkdir(mode=0o700)
-            ft_result = runner._freqtrade(job_id, validation_request, process_hook=self._set_process)
+            ft_result = runner._freqtrade(job_id, validation_request, process_hook=self._watch)
             if self.cancel_requested:
                 with self.lock: self.job["state"] = "cancelled"
                 return
             own_result = self_result(validation_request, self.config["data_dir"], jobdir/"holdout-self.json")
-            holdout = {"parameters": validation_request["parameters"],
+            holdout = {"parameters": (validation_request.get("cb_parameters") or validation_request["sr_parameters"] or validation_request["parameters"]),
                        "freqtrade": ft_result["stats"], "self": own_result["stats"],
                        "period": [request["split"], request["end"]]}
-            (jobdir/"summary.json").write_text(json.dumps({"request": request, "ranking": records,
+            if self.cancel_requested:
+                with self.lock: self.job["state"] = "cancelled"
+                return
+            (jobdir/"summary.tmp").write_text(json.dumps({"request": request, "ranking": records,
                                                              "sensitivity": sensitivity, "holdout": holdout}, default=str))
-            with self.lock: self.job.update(state="completed", progress=1, holdout=holdout)
+            with self.lock:
+                if self.cancel_requested:
+                    self.job["state"] = "cancelled"
+                else:
+                    (jobdir/"summary.tmp").replace(jobdir/"summary.json")
+                    self.job.update(state="completed", progress=1, holdout=holdout)
         except Exception as exc:
             with self.lock:
                 self.job.update(state="cancelled" if self.cancel_requested else "failed",
                                 error=None if self.cancel_requested else f"{type(exc).__name__}: {str(exc)[:160]}")
         finally:
-            with self.lock: self.process = None
-            self.execution_lock.release()
+            try:
+                with self.lock:
+                    self.process = None
+                    self._save_state(job_id)
+            finally:
+                self.execution_lock.release()
 
     def snapshot(self):
         with self.lock: job = dict(self.job) if self.job else None
