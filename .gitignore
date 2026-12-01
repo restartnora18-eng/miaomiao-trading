@@ -1,3 +1,13 @@
 .venv/
 __pycache__/
 data/
+.local_backups/
+.env
+.env.*
+*.local.json
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.key
+*.pem

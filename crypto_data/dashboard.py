@@ -13,12 +13,14 @@ from .sma_backtest import run as run_sma001
 from .cb_backtest import run as run_cb001
 from .layer import ASSETS, STEPS, validate
 from .research import ResearchStore, collect
+from .freqtrade_adapter import FreqtradeClient, coverage
 
 WEB_ASSETS = Path(__file__).with_name("web")
 STATIC = {"/": ("index.html", "text/html"), "/app.js": ("app.js", "text/javascript"),
           "/style.css": ("style.css", "text/css"),
           "/research.js": ("research.js", "text/javascript"),
-          "/backtest.js": ("backtest.js", "text/javascript")}
+          "/backtest.js": ("backtest.js", "text/javascript"),
+          "/freqtrade.js": ("freqtrade.js", "text/javascript")}
 
 
 def handler(store):
@@ -46,6 +48,12 @@ def handler(store):
 
         def do_GET(self):
             url = urlsplit(self.path)
+            if url.path == "/api/freqtrade/status":
+                try:
+                    self.send_json(200, {"connection": FreqtradeClient().status(), "coverage": coverage()})
+                except (ValueError, OSError, json.JSONDecodeError):
+                    self.send_json(500, {"error": "Freqtrade 本地配置无效"})
+                return
             if url.path in STATIC:
                 name, mime = STATIC[url.path]
                 self.reply(200, (WEB_ASSETS / name).read_bytes(), mime)
