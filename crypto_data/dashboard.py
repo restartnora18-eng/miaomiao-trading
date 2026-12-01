@@ -60,6 +60,12 @@ def handler(store):
             if url.path == "/api/strategies":
                 self.send_json(200, strategy_backtests.snapshot())
                 return
+            if url.path == "/api/strategies/history":
+                try:
+                    self.send_json(200, strategy_backtests.history_result(parse_qs(url.query).get("id", [""])[0]))
+                except ValueError as exc:
+                    self.send_json(404, {"error": str(exc)})
+                return
             if url.path == "/api/freqtrade/status":
                 try:
                     self.send_json(200, {"connection": FreqtradeClient().status(), "coverage": coverage()})

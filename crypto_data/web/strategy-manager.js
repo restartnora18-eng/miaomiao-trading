@@ -7,6 +7,15 @@
   const button = form.querySelector("button[type=submit]");
   let timer, shown;
   const cell = (tag, text) => { const x = document.createElement(tag); x.textContent = text ?? "—"; return x; };
+  function compareTable(result) {
+    const wrap=document.createElement("section");wrap.className="panel";wrap.append(cell("h3","统一指标与逐笔对照"));
+    const table=document.createElement("table"),head=document.createElement("tr");
+    for(const h of ["引擎","收益 %","最大回撤 %","日夏普","胜率 %","已平仓笔数"])head.append(cell("th",h));table.append(head);
+    for(const [name,m] of Object.entries(result.unified_metrics || {})){const row=document.createElement("tr");for(const v of [name,m.return_pct?.toFixed(2),m.max_drawdown_pct?.toFixed(2),m.sharpe_daily?.toFixed(2),m.win_rate_pct?.toFixed(2),m.closed_trades])row.append(cell("td",v));table.append(row);}wrap.append(table);
+    const tradeTable=document.createElement("table"),tradeHead=document.createElement("tr");
+    for(const h of ["入场 UTC","信号 UTC","匹配","自研入场价","Freqtrade 入场价","自研出场价","Freqtrade 出场价","自研入场费","Freqtrade 入场费","自研出场费","Freqtrade 出场费","自研仓位","Freqtrade 仓位","自研滑点率","Freqtrade 退出原因"])tradeHead.append(cell("th",h));tradeTable.append(tradeHead);
+    for(const d of (result.trade_differences || []).slice(0,200)){const row=document.createElement("tr");for(const v of [d.entry_utc,d.signal_utc,d.matched,d.self_entry_price,d.freqtrade_entry_price,d.self_exit_price,d.freqtrade_exit_price,d.self_entry_fee,d.freqtrade_entry_fee,d.self_exit_fee,d.freqtrade_exit_fee,d.self_stake,d.freqtrade_stake,d.self_slippage_rate,d.freqtrade_exit_reason])row.append(cell("td",v));tradeTable.append(row);}wrap.append(tradeTable);return wrap;
+  }
   function section(label, data, ft) {
     const wrap = document.createElement("section"); wrap.className = "panel";
     wrap.append(cell("h3", label));
@@ -29,6 +38,14 @@
     for (const trade of (data.trades || []).slice(0,100)) {const row=document.createElement("tr");for(const v of [ft?trade.open_date:trade.entry_time,ft?trade.close_date:trade.exit_time,ft?trade.profit_abs:trade.pnl])row.append(cell("td",v));table.append(row);}
     wrap.append(table);return wrap;
   }
+  function renderResult(result) {
+    const parts=[];
+    if(result.self)parts.push(section("自研引擎",result.self,false));
+    if(result.freqtrade)parts.push(section("Freqtrade 引擎",result.freqtrade,true));
+    parts.push(compareTable(result));
+    if(result.comparison)parts.push(cell("p",result.comparison.shared+" "+result.comparison.differences));
+    results.replaceChildren(...parts);
+  }
   async function refresh() {
     if (!module.open) return;
     try {
@@ -37,7 +54,9 @@
       button.disabled=job && ["pending","running"].includes(job.state);
       status.textContent=job?`任务 ${job.state} · 进度 ${Math.round(job.progress*100)}%${job.error?" · "+job.error:""}`:"尚无回测任务";
       log.textContent=job?.logs?.join("\n") || "";
-      if(job?.state==="completed" && shown!==job.id){shown=job.id;const parts=[];if(job.result.self)parts.push(section("自研引擎",job.result.self,false));if(job.result.freqtrade)parts.push(section("Freqtrade 引擎",job.result.freqtrade,true));if(job.result.comparison)parts.push(cell("p",job.result.comparison.shared+" "+job.result.comparison.differences));results.replaceChildren(...parts);}
+      const history=document.createElement("table"),h=document.createElement("tr");for(const v of ["策略","交易对","UTC 区间","引擎","收益 %","回撤 %","交易次数"])h.append(cell("th",v));history.append(h);
+      for(const run of (body.history || []).slice(-24).reverse())for(const [engine,m] of Object.entries(run.metrics || {})){const row=document.createElement("tr");for(const v of [run.strategy,run.pair,run.start+" 至 "+run.end,engine,m.return_pct?.toFixed(2),m.max_drawdown_pct?.toFixed(2),m.closed_trades])row.append(cell("td",v));row.addEventListener("click",async()=>{try{const r=await fetch("/api/strategies/history?id="+encodeURIComponent(run.id));const detail=await r.json();if(!r.ok)throw new Error(detail.error);renderResult(detail);}catch(e){status.textContent="历史详情读取失败："+e.message;}});history.append(row);}document.getElementById("strategy-history").replaceChildren(history);
+      if(job?.state==="completed" && shown!==job.id){shown=job.id;renderResult(job.result);}
     } catch(e){status.textContent="读取回测状态失败："+e.message;}
   }
   form.addEventListener("submit",async event=>{event.preventDefault();button.disabled=true;try{const response=await fetch("/api/strategies/backtest",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(Object.fromEntries(new FormData(form)))});const data=await response.json();if(!response.ok)throw new Error(data.error || "提交失败");await refresh();}catch(e){status.textContent=e.message;}finally{await refresh();}});
