@@ -20,9 +20,21 @@ class HyperoptManagerTests(unittest.TestCase):
 
     def test_overlapping_or_large_search_is_rejected(self):
         for field, value in (("split", "2026-11-25"), ("epochs", 101),
-                             ("workers", 3), ("strategy", "CB001")):
+                             ("workers", 3), ("strategy", "unknown")):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 validate({**self.request, field: value})
+
+    def test_breakout_spaces_and_limits(self):
+        for strategy, keys in [("CB001", {"entry_period", "exit_period"}),
+                               ("SR001", {"lookback", "buffer_bps"})]:
+            request = dict(self.request, strategy=strategy)
+            request.pop("space")
+            self.assertEqual(set(validate(request)["space"]), keys)
+            with self.assertRaises(ValueError):
+                validate(dict(request, space={"unexpected": [1, 2]}))
+        with self.assertRaises(ValueError):
+            validate(dict(self.request, strategy="CB001",
+                          space={"entry_period": [8, 12], "exit_period": [6, 9]}))
 
     def test_epoch_ranking_and_sensitivity(self):
         with TemporaryDirectory() as tmp:
