@@ -1,10 +1,11 @@
 import unittest
 import threading
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import pandas as pd
 
 from crypto_data.strategy_manager import BacktestManager, chart_points, validate, self_result
-from crypto_data.freqtrade_adapter import settings
 from crypto_data.cb001 import indicators as cb_indicators
 from crypto_data.sr001 import Settings as SRSettings, levels as sr_levels
 from crypto_data.backtest_compare import shared_metrics
@@ -37,7 +38,13 @@ class StrategyManagerTests(unittest.TestCase):
     def test_okx_self_engine_reads_same_feather(self):
         request = validate({"strategy": "SMA001", "engine": "self", "pair": "BTC/USDT",
                             "start": "2026-11-28", "end": "2026-11-29"})
-        outcome = self_result(request, settings()["data_dir"])
+        with TemporaryDirectory() as directory:
+            dates = pd.date_range("2026-11-27 23:11", "2026-11-29", freq="1min",
+                                  tz="UTC", inclusive="left")
+            frame = pd.DataFrame({"date": dates, "open": 100.0, "high": 101.0,
+                                  "low": 99.0, "close": 100.0, "volume": 1.0})
+            frame.to_feather(Path(directory) / "BTC_USDT-1m.feather")
+            outcome = self_result(request, directory)
         self.assertEqual(len(outcome["equity"]), 1440)
         self.assertEqual(outcome["stats"]["trades"], len(outcome["trades"]))
 
