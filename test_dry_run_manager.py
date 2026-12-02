@@ -30,7 +30,9 @@ class DryRunTests(unittest.TestCase):
             manager = DryRunManager(root=Path(directory) / "jobs", executable=binary)
             request = {"strategy": "CB001", "pair": "BTC/USDT", "wallet": 1000,
                        "allocation": .5, "stoploss": .1}
-            with patch("crypto_data.dry_run_manager.subprocess.Popen", return_value=FakeProcess()) as launch:
+            with patch("crypto_data.dry_run_manager.subprocess.Popen", return_value=FakeProcess()) as launch, \
+                    patch("crypto_data.dry_run_manager.socket.socket") as fake_socket:
+                fake_socket.return_value.__enter__.return_value.getsockname.return_value = ("127.0.0.1", 12000)
                 manager.start(request)
             config = json.loads(next((Path(directory) / "jobs").glob("*/config.json")).read_text())
             self.assertTrue(config["dry_run"])
