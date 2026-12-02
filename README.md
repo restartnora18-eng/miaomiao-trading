@@ -41,7 +41,7 @@ python -m unittest -q
 
 ## 当前进度与限制
 
-已验证四币种的基础研究与回测流程、三条策略的双引擎适配。三种策略均已通过单 worker、5 轮搜索和独立样本外双引擎回测。CB001、SR001 的验证使用 7 天样本内和随后 3 天样本外数据。相关测试 12 项通过。模拟交易（Dry-run）模块尚未接入。详见[开发进度](DEVELOPMENT_PROGRESS.md)。资源限制和引擎差异见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，安全的开发摘要见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)。
+已验证四币种的基础研究与回测流程、三条策略的双引擎适配。三种策略均已通过单 worker、5 轮搜索和独立样本外双引擎回测。CB001、SR001 的验证使用 7 天样本内和随后 3 天样本外数据。相关测试 12 项通过。Dry-run 模块已通过独立进程和本机接口的受控验收。正式 8769 服务迁移尚未完成，当前仍由旧工作区提供服务。详见[开发进度](DEVELOPMENT_PROGRESS.md)。资源限制和引擎差异见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，安全的开发摘要见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)。
 
 ## 许可证与上游
 

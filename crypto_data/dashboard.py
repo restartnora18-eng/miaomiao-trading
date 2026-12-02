@@ -129,7 +129,21 @@ def handler(store):
             if origin and origin != f"http://{self.headers.get('Host')}":
                 self.send_json(403, {"error": "请求必须来自本地页面"})
                 return
-            if url.path in ("/api/hyperopt", "/api/hyperopt/cancel", "/api/dry-run", "/api/dry-run/stop"):
+            if url.path in ("/api/dry-run", "/api/dry-run/stop"):
+                try:
+                    if url.path.endswith("/stop"):
+                        self.send_json(200, dry_run.stop())
+                    else:
+                        size = int(self.headers.get("Content-Length", "0"))
+                        if size < 1 or size > 4096:
+                            raise ValueError("无效模拟交易请求")
+                        self.send_json(202, dry_run.start(json.loads(self.rfile.read(size))))
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self.send_json(400, {"error": str(exc)})
+                except RuntimeError as exc:
+                    self.send_json(409, {"error": str(exc)})
+                return
+            if url.path in ("/api/hyperopt", "/api/hyperopt/cancel"):
                 try:
                     if url.path.endswith("/cancel"):
                         self.send_json(200, hyperopt.cancel())
