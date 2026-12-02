@@ -27,6 +27,9 @@ class DryRunTests(unittest.TestCase):
                 "ccxt_config": {"httpsProxy": "http://127.0.0.1:7890", "timeout": 100}}}))
             result = local_proxy_settings(source)
             self.assertEqual(result, {"ccxt_config": {"httpsProxy": "http://127.0.0.1:7890"}})
+            source.write_text(json.dumps({"exchange": {"ccxt_async_config": {"httpsProxy": "http://127.0.0.1:7890"}}}))
+            self.assertEqual(local_proxy_settings(source), {"ccxt_async_config": {
+                "httpsProxy": "http://127.0.0.1:7890", "wssProxy": "http://127.0.0.1:7890"}})
             source.write_text(json.dumps({"exchange": {"ccxt_config": {"httpsProxy": "http://user:pass@127.0.0.1:7890"}}}))
             with self.assertRaises(ValueError):
                 local_proxy_settings(source)

@@ -55,6 +55,9 @@ def local_proxy_settings(config_path):
             if parts.scheme not in ("http", "socks5") or parts.hostname not in ("127.0.0.1", "localhost") or parts.username or parts.password:
                 raise ValueError("代理设置必须为无认证的本机地址")
             selected[key] = value
+        if section == "ccxt_async_config" and selected.get("httpsProxy"):
+            # CCXT uses a separate proxy setting for secure WebSocket connections.
+            selected["wssProxy"] = selected["httpsProxy"]
         if selected:
             result[section] = selected
     return result
