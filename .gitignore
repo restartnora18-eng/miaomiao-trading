@@ -45,3 +45,5 @@ user_data/
 freqtrade.local.json
 *secret*.json
 *credential*.json
+
+.dry_run_jobs/
