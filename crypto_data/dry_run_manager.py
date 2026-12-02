@@ -10,6 +10,7 @@ import subprocess
 import threading
 import time
 from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
 
 from .strategy_manager import ROOT
 import shutil
@@ -32,6 +33,31 @@ def validate(value):
         raise ValueError("资金、仓位或止损超出安全范围")
     return {"strategy": value["strategy"], "pair": value["pair"], "wallet": wallet,
             "allocation": allocation, "stoploss": stoploss}
+
+
+def local_proxy_settings(config_path):
+    """Import only unauthenticated local proxy URLs from the Freqtrade config."""
+    try:
+        exchange = json.loads(Path(config_path).read_text()).get("exchange", {})
+    except (OSError, ValueError):
+        return {}
+    result = {}
+    for section in ("ccxt_config", "ccxt_async_config"):
+        source = exchange.get(section, {})
+        if not isinstance(source, dict):
+            continue
+        selected = {}
+        for key in ("httpProxy", "httpsProxy", "aiohttp_proxy"):
+            value = source.get(key)
+            if not value:
+                continue
+            parts = urlsplit(value)
+            if parts.scheme not in ("http", "socks5") or parts.hostname not in ("127.0.0.1", "localhost") or parts.username or parts.password:
+                raise ValueError("代理设置必须为无认证的本机地址")
+            selected[key] = value
+        if selected:
+            result[section] = selected
+    return result
 
 
 def safe_config(config):
@@ -92,12 +118,15 @@ class DryRunManager:
                       "max_open_trades": 1, "timeframe": "1m" if request["strategy"] == "SMA001" else "5m",
                       "exchange": {"name": "okx", "key": "", "secret": "", "pair_whitelist": [request["pair"]], "pair_blacklist": []},
                       "pairlists": [{"method": "StaticPairList"}],
+                      "entry_pricing": {"price_side": "other", "use_order_book": False},
+                      "exit_pricing": {"price_side": "other", "use_order_book": False},
                       "api_server": {"enabled": True, "listen_ip_address": "127.0.0.1", "listen_port": port,
                                      "username": "local", "password": password, "jwt_secret_key": secrets.token_hex(32),
                                      "ws_token": secrets.token_hex(32)},
                       "db_url": "sqlite:///" + str(jobdir / "trades.sqlite"),
                       "user_data_dir": str(jobdir), "initial_state": "running",
                       "stoploss": -request["stoploss"], "cancel_open_orders_on_exit": True}
+            config["exchange"].update(local_proxy_settings(self.executable.parents[2] / "config.json"))
             safe_config(config)
             config_path = jobdir / "config.json"
             with os.fdopen(os.open(config_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as f:
