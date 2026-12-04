@@ -41,7 +41,7 @@ python -m unittest -q
 
 ## 当前进度与限制
 
-已验证四币种的基础研究与回测流程、三条策略的双引擎适配。三种策略均已通过单 worker、5 轮搜索和独立样本外双引擎回测。CB001、SR001 的验证使用 7 天样本内和随后 3 天样本外数据。相关测试 12 项通过。Dry-run 模块已通过独立进程和本机接口的受控验收。正式 8769 服务迁移尚未完成，当前仍由旧工作区提供服务。详见[开发进度](DEVELOPMENT_PROGRESS.md)。资源限制和引擎差异见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，安全的开发摘要见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)。
+已验证四币种基础研究与 SMA001、CB001、SR001 双引擎回测；三策略均完成单 worker、5 轮参数优化和独立样本外双引擎验证。Dry-run 管理器已通过独立进程、实时行情和本机接口的受控验收，但真实 Dry-run 订单生命周期尚未验收。TEST001 已完成 Freqtrade 历史 Backtesting 验证；回测和管理器 Mock 测试不代表真实 Dry-run 订单执行。正式 8769/8088 服务迁移及页面视觉验收尚未完成。详见[开发进度](DEVELOPMENT_PROGRESS.md)。参数优化边界与引擎差异见 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，技术更新见 [`docs/CHANGELOG.md`](docs/CHANGELOG.md)。
 
 ## 许可证与上游
 
