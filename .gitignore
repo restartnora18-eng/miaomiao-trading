@@ -47,3 +47,4 @@ freqtrade.local.json
 *credential*.json
 
 .dry_run_jobs/
+.test001_dryrun_jobs/
